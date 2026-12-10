@@ -1,0 +1,56 @@
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: #202124; background: #fff; }
+/* Ordinary extension tabs can shrink with their viewport. */
+main { width: 420px; max-width: 100%; box-sizing: border-box; padding: 16px; }
+/* Chromium sizes the action popup from its content. Its initial viewport is
+   not a width constraint: using it as one can trap the panel at that size.
+   Request the pre-regression desktop width and let the native host cap it. */
+.toolbar-popup body { width: 360px; }
+.toolbar-popup main { width: 100%; }
+.topbar { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:12px; }
+h1 { margin:0; font-size:18px; line-height:1.25; }
+select { max-width:130px; padding:5px 6px; border:1px solid #c9ccd1; border-radius:7px; background:#fff; }
+.language-picker { display:flex; flex-direction:column; align-items:flex-end; gap:3px; flex:0 0 auto; }
+.language-hint { font-size:10px; line-height:1.1; letter-spacing:.02em; color:#5f6368; white-space:nowrap; }
+.choice { display:flex; gap:9px; align-items:flex-start; margin:10px 0; }
+.choice input { margin-top:3px; }
+fieldset { min-inline-size:0; margin:14px 0; padding:10px 12px; border:1px solid #d9dce1; border-radius:9px; }
+legend { padding:0 5px; font-weight:650; }
+.compact-choice { margin:7px 0; }
+.buttons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:14px; }
+button { min-height:36px; border:1px solid #c9ccd1; border-radius:8px; background:#f8f9fa; color:inherit; font:inherit; cursor:pointer; }
+button.primary { background:#1a73e8; color:#fff; border-color:#1a73e8; }
+button.danger-subtle { color:#a50e0e; }
+.link-button { width:100%; margin-top:12px; background:transparent; }
+#status { min-height:20px; margin:10px 0 0; color:#4a4d52; white-space:pre-wrap; }
+
+.setting-hint { margin:-4px 0 12px 24px; color:#5f6368; font-size:12px; line-height:1.5; }
+
+.annotation-appearance {min-width:0;}
+.annotation-appearance label {display:block;font-size:12px;}
+.annotation-appearance input[type=range] {display:block;width:100%;margin:4px 0 8px;box-sizing:border-box;}
+.annotation-appearance output {float:right;font-variant-numeric:tabular-nums;}
+.annotation-appearance-preview {text-align:center;padding:7px 0;margin:4px 0;font-size:19px;line-height:1.65;}
+.annotation-appearance-preview rt {font-size:var(--kra-annotation-size,75%);opacity:var(--kra-annotation-opacity,1);color:inherit;}
+#resetAnnotationAppearance {min-height:28px;padding:0 10px;font-size:12px;}
+.appearance-hint,#annotationAppearanceStatus {font-size:11px;color:#5f6368;margin:5px 0 0;}
+#annotationAppearanceStatus:empty {display:none;}
+
+#persistentForceRow[hidden]{display:none!important}
+
+.annotation-appearance select {display:block;width:100%;margin:4px 0 8px;box-sizing:border-box;}
+.annotation-appearance-preview ruby[data-kra-source="model-unverified"] {text-decoration-line:underline;text-decoration-style:dotted;text-decoration-color:#b57928;text-underline-offset:3px;}
+.annotation-appearance-preview[data-kra-experimental-underline="never"] ruby[data-kra-source="model-unverified"],
+.annotation-appearance-preview[data-kra-experimental-underline="hover"] ruby[data-kra-source="model-unverified"]:not(:hover) {text-decoration-line:none;}
+
+/* Keep the preview responsive, including narrow mobile extension windows. */
+#hangulDisplay, #loanwordDisplay { max-width:100%;min-height:36px; }
+.annotation-appearance-preview[data-kra-hangul-display="never"] ruby[data-kra-type="hanja"] > rt,
+.annotation-appearance-preview[data-kra-hangul-display="hover"] ruby[data-kra-type="hanja"] > rt {display:none!important;visibility:hidden!important;}
+.annotation-appearance-preview[data-kra-hangul-display="hover"] ruby[data-kra-type="hanja"][data-kra-reading-hovered] > rt,
+.annotation-appearance-preview[data-kra-hangul-display="hover"] ruby[data-kra-type="hanja"][data-kra-reading-tapped] > rt {display:revert!important;visibility:visible!important;}
+
+/* Loanword origin display is independent of the Hanja reading mode. */
+.annotation-appearance-preview[data-kra-loanword-display="never"] ruby[data-kra-type="loanword"] > rt,
+.annotation-appearance-preview[data-kra-loanword-display="hover"] ruby[data-kra-type="loanword"] > rt {display:none!important;visibility:hidden!important;}
+.annotation-appearance-preview[data-kra-loanword-display="hover"] ruby[data-kra-type="loanword"][data-kra-reading-hovered] > rt,
+.annotation-appearance-preview[data-kra-loanword-display="hover"] ruby[data-kra-type="loanword"][data-kra-reading-tapped] > rt {display:revert!important;visibility:visible!important;}

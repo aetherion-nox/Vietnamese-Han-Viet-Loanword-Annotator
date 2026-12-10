@@ -1,0 +1,9 @@
+ruby.va-word{ruby-position:under!important;ruby-align:center;white-space:nowrap}
+ruby.va-word[data-kind="loan"]{ruby-position:var(--va-loan-position,under)!important}
+ruby.va-word>rt{font:inherit!important;font-size:var(--va-size,75%)!important;opacity:var(--va-opacity,1)!important;color:inherit!important;letter-spacing:0!important;text-align:center;line-height:1.35!important;user-select:none}
+ruby.va-word>.va-base{border-bottom:1px dashed transparent!important}
+html[data-va-boundary="always"] ruby.va-word>.va-base,html[data-va-boundary="hover"] ruby.va-word:is(:hover,:focus-visible,.va-tapped)>.va-base{border-bottom-color:#999!important}
+html[data-va-yellow="always"] ruby.va-experimental>.va-base,html[data-va-yellow="hover"] ruby.va-experimental:is(:hover,:focus-visible,.va-tapped)>.va-base,html[data-va-yellow="always"] ruby.va-experimental:is(:hover,:focus-visible,.va-tapped)>.va-base{border-bottom-color:#e5b323!important}
+html[data-va-han-display="never"] ruby.va-word[data-kind="han"]>rt,html[data-va-loan-display="never"] ruby.va-word[data-kind="loan"]>rt,html[data-va-han-display="hover"] ruby.va-word[data-kind="han"]:not(:is(:hover,:focus-visible,.va-tapped))>rt,html[data-va-loan-display="hover"] ruby.va-word[data-kind="loan"]:not(:is(:hover,:focus-visible,.va-tapped))>rt,html[data-va-han="off"] ruby.va-word[data-kind="han"]>rt,html[data-va-loan="off"] ruby.va-word[data-kind="loan"]>rt{display:none!important}
+html[data-va-han="off"] ruby.va-word[data-kind="han"]>.va-base,html[data-va-loan="off"] ruby.va-word[data-kind="loan"]>.va-base{border-bottom-color:transparent!important}
+span.va-run{display:inline!important;font:inherit!important;color:inherit!important;background:transparent!important}
