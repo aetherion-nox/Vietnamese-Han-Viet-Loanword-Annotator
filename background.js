@@ -1,20 +1,42 @@
-importScripts("core.js","vendor/model-catalog.js","vendor/provider-registry.js","vendor/provider-directory.js","vendor/provider-config.js");
+importScripts("core.js","vendor/model-catalog.js","vendor/provider-registry.js","vendor/provider-directory.js","vendor/provider-config.js","vendor/api-profiles.js");
 const R=KRA_PROVIDER_REGISTRY,D=KRA_PROVIDER_DIRECTORY,C=KRA_PROVIDER_CONFIG, defaultApi={provider:"openai",endpoint:R.get("openai").endpoint,model:"",maxTokens:16384,reasoning:"default",routerMode:"balanced",routerProvider:"",routerProviderModel:"",saveKey:false};
 const pending=new Map();
 async function secure(){await Promise.all([chrome.storage.local.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"}),chrome.storage.session.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"})])}
 const ready=secure();
 async function settings(){return VA.settings((await chrome.storage.local.get("vaSettings")).vaSettings)}
-async function config(){const l=await chrome.storage.local.get(["vaApi","vaKey"]),session=await chrome.storage.session.get("vaKey");const api={...defaultApi,...l.vaApi};return {api,key:(api.saveKey?l.vaKey:session.vaKey)||""}}
-function normalized(a,requireModel=true){const p=R.get(a.provider);const endpoint=R.endpoint(String(a.endpoint||p.endpoint),p.id);const model=String(a.model||"").trim();if(requireModel&&!model)throw Error("Model ID required");return {provider:p.id,endpoint,model,maxTokens:VA.outputLimit(a.maxTokens),reasoning:["default","off",...R.efforts].includes(a.reasoning)?a.reasoning:"default",routerMode:R.routes.includes(a.routerMode)?a.routerMode:"balanced",routerProvider:p.id==="openrouter"?String(a.routerProvider||"").slice(0,256):"",routerProviderModel:p.id==="openrouter"?String(a.routerProviderModel||"").slice(0,256):"",routerAdvanced:p.id==="openrouter"?R.advancedOptions(a.routerAdvanced||{}):{},saveKey:!!a.saveKey}}
+const P=KRA_API_PROFILES;
+let migration;
+async function migrateProfiles(){
+ await ready;
+ if(!migration)migration=(async()=>{
+  const l=await chrome.storage.local.get([P.PROFILE_STORAGE_KEY,P.ACTIVE_PROFILE_KEY,"vaApi","vaKey"]),ss=await chrome.storage.session.get([P.SESSION_KEYS_KEY,"vaKey"]);
+  if(Object.keys(l[P.PROFILE_STORAGE_KEY]||{}).length)return;
+  const a={...defaultApi,...l.vaApi},id=P.DEFAULT_PROFILE_ID||"default",key=a.saveKey?l.vaKey:ss.vaKey;
+  const profile=P.normalizeProfile({...a,id,name:"Default",disableThinking:a.reasoning==="off",reasoningEffort:a.reasoning==="default"?"":a.reasoning,keyStorageMode:a.saveKey?"local":"session",localApiKey:a.saveKey?key||"":"",localReasoningMode:"",localReasoningValue:""},id,"Default");
+  await chrome.storage.local.set({[P.PROFILE_STORAGE_KEY]:{[id]:profile},[P.ACTIVE_PROFILE_KEY]:id});
+  await chrome.storage.session.set({[P.SESSION_KEYS_KEY]:!a.saveKey&&key?{[id]:key}:{}});
+  if(l.vaApi?.maxTokens){const s=await settings();if(s.apiOutputTokenLimit===VA.defaults.apiOutputTokenLimit){s.apiOutputTokenLimit=VA.outputLimit(l.vaApi.maxTokens);s.matchManualOutputBudget=false;await chrome.storage.local.set({vaSettings:s})}}
+  await chrome.storage.local.remove(["vaApi","vaKey"]);await chrome.storage.session.remove("vaKey");
+ })().catch(e=>{migration=null;throw e});
+ return migration;
+}
+async function config(){
+ await migrateProfiles();
+ const [l,ss,s]=await Promise.all([chrome.storage.local.get([P.PROFILE_STORAGE_KEY,P.ACTIVE_PROFILE_KEY]),chrome.storage.session.get(P.SESSION_KEYS_KEY),settings()]);
+ const profile=l[P.PROFILE_STORAGE_KEY]?.[l[P.ACTIVE_PROFILE_KEY]]||{};
+ const api={...defaultApi,...profile,endpoint:profile.endpoint||defaultApi.endpoint,provider:profile.provider||defaultApi.provider,reasoning:profile.disableThinking?"off":profile.reasoningEffort||"default",maxTokens:s.matchManualOutputBudget?s.manualOutputTokenLimit:s.apiOutputTokenLimit,profileId:profile.id};
+ return {api,key:ss[P.SESSION_KEYS_KEY]?.[profile.id]||profile.localApiKey||""};
+}
+function normalized(a,requireModel=true){const p=R.get(a.provider);const endpoint=R.endpoint(String(a.endpoint||p.endpoint),p.id);const model=String(a.model||"").trim();if(requireModel&&!model)throw Error("Model ID required");return {provider:p.id,endpoint,model,maxTokens:VA.outputLimit(a.maxTokens),reasoning:["default","off",...R.efforts].includes(a.reasoning)?a.reasoning:"default",routerMode:R.routes.includes(a.routerMode)?a.routerMode:"balanced",routerProvider:p.id==="openrouter"?String(a.routerProvider||"").slice(0,256):"",routerProviderModel:p.id==="openrouter"?String(a.routerProviderModel||"").slice(0,256):"",routerAdvanced:p.id==="openrouter"?R.advancedOptions(a.routerAdvanced||{}):{},profileId:a.profileId||"",localReasoningMode:a.localReasoningMode||"",localReasoningValue:a.localReasoningValue||"",saveKey:!!a.saveKey}}
 async function catalogConfig(input={},typedKey=""){
  const old=await config(),a=normalized({...old.api,...input},false);
  const same=old.api.provider===a.provider&&new URL(old.api.endpoint).origin===new URL(a.endpoint).origin;
  return {...a,apiKey:String(typedKey||"").trim()||(same?old.key:"")};
 }
 async function capability(a,key){
- const bundled=KRA_MODEL_CATALOG.resolve(a),cached=await D.load(a),publicRows=await C.publicMetadata(a.provider);
+ const bundled=KRA_MODEL_CATALOG.resolve(a),cached=await D.load(a),publicRows=await C.publicMetadata(a.provider),referenceChannel=await C.channel(a.provider);
  const official=cached?.models.find(m=>m.id===a.model),reference=publicRows.find(m=>m.id===a.model);
- let cap=C.mergeModelRule(bundled||reference,official);
+ let cap=C.mergeModelRule(C.modelRule(referenceChannel,a.model)||bundled||reference,official);
  if(a.provider==="ollama"){
   let detail=await D.loadDetail(a);
   if(!detail)try{detail=await D.refreshDetail({...a,apiKey:key})}catch{}
@@ -38,10 +60,14 @@ async function request(p,signal,requestedLimit){const {api,key}=await config(),a
  const res=await fetch(url,{method:"POST",headers:R.headers(a.provider,key),body:JSON.stringify(body),signal,redirect:"error"});if(!res.ok)throw Error("HTTP "+res.status+": "+(await res.text()).slice(0,300));const d=await res.json();const text=d.choices?.[0]?.message?.content??d.message?.content??d.output_text??d.output?.flatMap(x=>x.content||[]).filter(x=>x.type==="output_text").map(x=>x.text).join("")??d.content?.filter(x=>x.type==="text").map(x=>x.text).join("");if(typeof text!=="string"||!text.trim())throw Error("Empty text response");return text}
 function ui(sender){return sender.url?.startsWith(chrome.runtime.getURL(""))}
 async function dispatch(m,sender){await ready;switch(m.type){
- case "settings":{const {api}=await config();return {settings:await settings(),apiReady:!!api.model,apiOutputTokenLimit:VA.outputLimit(api.maxTokens)}}
+ case "migrateProfiles":if(!ui(sender))throw Error("Extension UI only");await migrateProfiles();return {};
+ case "REFRESH_CONTEXT_MENU":return {};
+ case "TEST_API":if(!ui(sender))throw Error("Extension UI only");return {message:(await request({system:"Reply only OK.",user:"OK"},AbortSignal.timeout(60000))).slice(0,300)};
+ case "patchSettings":{if(!ui(sender))throw Error("Extension UI only");const s=VA.settings({...await settings(),...m.settings});await chrome.storage.local.set({vaSettings:s});return {settings:s}}
+ case "settings":{const {api,key}=await config();return {settings:await settings(),apiReady:!!api.model&&(!!key||R.keyOptional(new URL(api.endpoint),api.provider)),apiOutputTokenLimit:VA.outputLimit(api.maxTokens)}}
  case "saveSettings":{if(!ui(sender))throw Error("Extension UI only");const s=VA.settings(m.settings);await chrome.storage.local.set({vaSettings:s});return {settings:s}}
  case "getApi":{if(!ui(sender))throw Error("Extension UI only");const {api,key}=await config();return {api,hasKey:!!key}}
- case "saveApi":{if(!ui(sender))throw Error("Extension UI only");const a=normalized(m.api,false),old=await config();if(a.provider==="openrouter"&&a.routerMode==="only"&&(!a.routerProvider||a.routerProviderModel!==a.model))throw Error("请为当前模型选择推理供应商");if(!m.key&&!m.clearKey&&old.key&&(old.api.provider!==a.provider||new URL(old.api.endpoint).origin!==new URL(a.endpoint).origin))throw Error("Changing provider/origin: re-enter or clear API Key");const key=m.clearKey?"":String(m.key||"").trim()||old.key;await chrome.storage.local.set({vaApi:a});await chrome.storage.local.remove("vaKey");await chrome.storage.session.remove("vaKey");if(key)await (a.saveKey?chrome.storage.local:chrome.storage.session).set({vaKey:key});return {api:a,hasKey:!!key}}
+ case "saveApi":throw Error("Use API profile settings");
  case "testApi":if(!ui(sender))throw Error("Extension UI only");return {output:(await request({system:"Reply only OK.",user:"OK"},AbortSignal.timeout(60000))).slice(0,300)};
  case "models":{
   if(!ui(sender))throw Error("Extension UI only");

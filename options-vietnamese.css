@@ -1,2 +1,4 @@
-/* Only Vietnamese-specific settings need additional rules. */
-.field{display:block;margin:14px 0}.choice{display:flex;gap:8px;align-items:flex-start;margin:10px 0}.choice input{margin-top:3px}.notice,.muted{font-size:12px;color:#5f6368}.row-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.primary{background:#1a73e8;color:white;border-color:#1a73e8}button:disabled{opacity:.5;cursor:wait}#routerAdvanced{font:13px/1.5 monospace;border:1px solid #c9ccd1;border-radius:8px;padding:8px}#directoryStatus{font:12px/1.5 system-ui,sans-serif;color:#5f6368;margin:10px 0}
+/* Original Korean options.css is retained; only disabled placeholders and Vietnamese accents are added. */
+button#saveButton{background:#a51d2b;border-color:#a51d2b}
+.va-reserved{opacity:.62}.va-reserved-note{color:#8b5e18;font-size:12px;font-weight:400}
+@media(prefers-color-scheme:dark){body{background:#202124;color:#e8eaed}main,.profile-panel{background:#252629;border-color:#555}input,select,textarea,button{color:inherit;background:#303134!important;border-color:#555!important}#saveButton{background:#a51d2b!important}.profile-note,.intro,.language-hint{color:#bdc1c6}.security-note{background:#463719;color:#ffde90}}

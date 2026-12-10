@@ -1,11 +1,97 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vietnamese Annotator</title><script src="popup-layout.js"></script><link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="ui.css"></head><body><main>
-<div class="topbar"><h1>越南语汉字·外来语标注</h1><span>Hán／漢</span></div>
-<label class="choice"><input id="han" type="checkbox">汉越词：原文下方显示汉字</label><label class="choice"><input id="loan" type="checkbox">外来语：显示原语言词源</label>
-<fieldset class="annotation-appearance"><legend>标注样式</legend>
-<label>标注大小<output id="sizeValue"></output></label><input id="size" type="range" min="25" max="150"><label>标注深浅<output id="opacityValue"></output></label><input id="opacity" type="range" min="0" max="100">
-<label>汉字显示<select id="hanDisplay"></select></label><label>外来语显示<select id="loanDisplay"></select></label><label>外来语位置<select id="loanPosition"><option value="under">下方</option><option value="over">上方</option></select></label>
-<label>词边界灰色虚线<select id="boundary"></select></label><label>实验性黄色虚线<select id="yellow"></select></label>
-<div id="preview" class="annotation-appearance-preview"><ruby data-kind="han"><span>Sinh viên</span><rt>生員</rt></ruby> <ruby data-kind="han"><span>đại học</span><rt>大學</rt></ruby> <ruby data-kind="loan"><span>cà phê</span><rt>café</rt></ruby> <ruby class="experimental" data-kind="han"><span>thông tin</span><rt>通信</rt></ruby></div><button id="reset">恢复样式默认</button></fieldset>
-<fieldset><legend>复制文字时</legend><label class="choice"><input name="copy" value="original" type="radio">只复制原文</label><label class="choice"><input name="copy" value="annotated" type="radio">正文及标注</label><label class="choice"><input name="copy" value="annotation" type="radio">只复制标注</label></fieldset>
-<label class="choice"><input id="dynamic" type="checkbox">动态网页兼容：恢复缓存标注</label><label class="choice"><input id="ball" type="checkbox">可拖动悬浮球</label>
-<div class="buttons"><button id="selection">标注所选文字</button><button class="primary" id="page">一键标注整页</button><button id="undo">撤销</button><button id="redo">重做</button><button id="stop">停止</button><button class="danger-subtle" id="restore">还原全部</button><button id="clearCache">清除缓存</button><button id="toolbar">网页工具条</button></div><button class="link-button" id="options">引擎 / API 设置</button><p id="status" role="status"></p></main><script src="core.js"></script><script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vietnamese Hán-Việt & Loanword Annotator</title>
+  <script src="popup-layout.js"></script>
+  <link rel="stylesheet" href="popup.css"><link rel="stylesheet" href="content.css"><link rel="stylesheet" href="popup-vietnamese.css">
+</head>
+<body>
+  <main>
+    <div class="topbar">
+      <h1 data-i18n="title">越南语汉字·外来语标注</h1>
+      <label class="language-picker" title="简体中文 / 繁體中文 / 日本語 / 한국어 / English">
+        <span class="language-hint" aria-hidden="true">简 / 繁 / 日 / 한 / EN</span>
+        <select id="uiLocale" aria-label="简体中文 / 繁體中文 / 日本語 / 한국어 / English">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+    </div>
+
+    <label class="choice"><input id="hanjaMode" type="checkbox" checked><span data-i18n="hanjaMode">汉越词：在越南语原文下方显示汉字</span></label>
+    <label class="choice"><input id="loanwordMode" type="checkbox" checked><span data-i18n="loanwordMode">外来语：显示原语言词源</span></label>
+    <label class="choice" id="maskDictionarySensesRow" title="不向模型提供词典义项，不使用词典直接转换；仍在本地排除主词典确认的固有词，保留原文明确括注。"><input id="maskDictionarySenses" type="checkbox"><span>屏蔽词典义项（预留）</span></label>
+
+    <fieldset id="annotationAppearancePanel" class="annotation-appearance">
+      <legend data-appearance-i18n="heading">标注样式</legend>
+        <label for="annotationSize"><span data-appearance-i18n="size">标注大小（相对正文）</span> <output id="annotationSizeValue">75%</output></label>
+        <input id="annotationSize" type="range" min="25" max="150" step="1" value="75">
+        <label for="annotationOpacity"><span data-appearance-i18n="opacity">标注深浅（不透明度）</span> <output id="annotationOpacityValue">100%</output></label>
+        <input id="annotationOpacity" type="range" min="0" max="100" step="1" value="100">
+        <label for="hangulDisplay"><span data-appearance-i18n="hangul">汉字词下方汉字</span></label>
+        <select id="hangulDisplay"><option value="always" data-appearance-i18n="hangulAlways">全部显示（默认）</option><option value="hover" data-appearance-i18n="hangulHover">悬停／轻点显示</option><option value="never" data-appearance-i18n="hangulNever">不显示</option></select>
+        <label for="loanwordDisplay"><span data-appearance-i18n="loanword">外来语原词</span></label>
+        <select id="loanwordDisplay"><option value="always" data-appearance-i18n="loanwordAlways">全部显示（默认）</option><option value="hover" data-appearance-i18n="loanwordHover">悬停／轻点显示</option><option value="never" data-appearance-i18n="loanwordNever">不显示</option></select>
+        <label for="wordBoundary"><span>词边界灰色虚线</span></label><select id="wordBoundary"><option value="always">始终显示（默认）</option><option value="hover">悬停／轻点显示</option><option value="never">不显示</option></select><label for="loanPosition">外来语标注位置</label><select id="loanPosition"><option value="under">下方（默认）</option><option value="over">上方</option></select><label for="experimentalUnderline"><span data-appearance-i18n="underline">实验性标注黄色虚线</span></label>
+        <select id="experimentalUnderline"><option value="always" data-appearance-i18n="always">始终显示（默认）</option><option value="hover" data-appearance-i18n="hover">仅鼠标悬停时显示</option><option value="never" data-appearance-i18n="never">不显示</option></select>
+        <div id="annotationAppearancePreview" class="annotation-appearance-preview"><ruby class="va-word" data-kind="han"><span class="va-base">Sinh viên</span><rt>生員</rt></ruby> <ruby class="va-word" data-kind="loan"><span class="va-base">cà phê</span><rt>café</rt></ruby> <ruby class="va-word va-experimental" data-kind="han"><span class="va-base">thông tin</span><rt>通信</rt></ruby></div>
+        <button id="resetAnnotationAppearance" type="button" data-appearance-i18n="reset">恢复默认</button>
+        <p class="appearance-hint" data-appearance-i18n="hint">仅调整标注文字，正文不变。已有标注立即生效，无需重新分析。</p>
+        <p id="annotationAppearanceStatus" role="status"></p>
+    </fieldset>
+
+    <fieldset class="copy-settings">
+      <legend>选择与复制文字时</legend>
+      <label class="choice"><input type="radio" name="copyMode" value="base"><span data-i18n="copyBase">只复制当前显示的正文</span></label>
+      <label class="choice"><input type="radio" name="copyMode" value="annotated"><span data-i18n="copyAnnotated">复制正文和标注</span></label>
+      <label class="choice"><input type="radio" name="copyMode" value="hangul" checked><span data-i18n="copyHangul">只复制原越南语</span></label>
+      <label class="choice"><input type="radio" name="copyMode" value="annotation"><span data-i18n="copyAnnotation">只复制标注</span></label>
+    </fieldset>
+
+    <label class="choice"><input id="stopAutoAfterPageComplete" type="checkbox" checked><span>整页完成后停止自动标注</span></label>
+    <label class="choice"><input id="restoreExistingAnnotations" type="checkbox" checked><span data-i18n="restoreExistingAnnotations">动态网页兼容：恢复已有标注</span></label>
+    <p class="setting-hint" data-i18n="recoveryHint">网页重绘后复用已有结果补回标注，不重新调用模型；与停止自动标注分开控制。</p>
+    <label class="choice"><input id="hideToolbarOnFirstManual" type="checkbox" checked><span data-i18n="hideToolbarOnFirstManual">手动填写框首次弹出时隐藏工具条</span></label>
+    <label class="choice"><input id="clearCacheOnExit" type="checkbox"><span>退出浏览器后清除标注缓存</span></label>
+    <p class="setting-hint">关闭后跨浏览器会话保留本地分析和模型审核缓存；网页重绘恢复与此独立。缓存仍受容量及匹配条件限制。</p>
+    <label class="choice" for="annotationCacheLimitPerKind">标注缓存上限（每类）
+      <input id="annotationCacheLimitPerKind" type="number" min="1" max="10000" step="1" value="1000" style="width:5.5em" aria-describedby="annotationCacheLimitHint">
+    </label>
+    <p id="annotationCacheLimitHint" class="setting-hint">模型审核缓存最多保留此数量的段落记录。</p>
+    <label class="choice force-choice"><input id="forceRegenerate" type="checkbox"><span data-i18n="forceRegenerate">本次忽略缓存，重新分析文本</span></label>
+    <label id="persistentForceRow" class="choice force-choice" hidden><input id="persistentForceRegenerate" type="checkbox"><span data-i18n="persistentForceRegenerate">忽略缓存，重新分析文本</span></label>
+    <p class="setting-hint" data-i18n="forceRegenerateHint">本次选项持续到退出浏览器；下方选项跨浏览器会话保留。</p>
+    <label class="choice">工具条显示 <select id="toolbarDisplay"><option value="selection">选中文字时显示</option><option value="always">始终显示</option></select></label>
+    <label class="choice"><input id="hideToolbarOnCompletion" type="checkbox" checked aria-describedby="hideToolbarOnCompletionHint"><span data-i18n="hideToolbarOnCompletion">标注完成后自动收起工具条</span></label>
+    <p id="hideToolbarOnCompletionHint" class="setting-hint" data-i18n="hideToolbarOnCompletionHint">正常完成后收起；可按工具条显示设置重新选中文字，或点击已启用的悬浮球重新打开。</p>
+    <label class="choice"><input id="toolbarBallOnly" type="checkbox" aria-describedby="toolbarBallOnlyHint"><span data-i18n="toolbarBallOnly">仅点击悬浮球显示工具条</span></label>
+    <p id="toolbarBallOnlyHint" class="setting-hint" data-i18n="toolbarBallOnlyHint">选中文字时不自动显示；开启时自动启用网页工具条和悬浮球。</p>
+    <label class="choice mobile-choice"><input id="mobileSelectionToolbar" type="checkbox" checked><span data-i18n="mobileToolbar">启用网页工具条</span></label>
+    <label class="choice"><input id="floatingBallEnabled" type="checkbox" checked><span data-i18n="floatingBall">可拖动悬浮球（点击打开工具条）</span></label>
+
+    <label class="choice"><input id="toolbarHangulOnly" type="checkbox" checked><span>仅检测到越南语时显示悬浮球和工具条</span></label>
+
+    <div class="buttons">
+      <button id="selectionButton" class="primary" data-i18n="annotateSelection">标注所选文字</button>
+      <button id="runButton" data-i18n="annotatePage">一键标注整页</button>
+      <button id="reviewSelectionButton">模型重审选区</button>
+      <button id="undoButton" data-i18n="undo">撤销一步</button>
+      <button id="redoButton" data-i18n="redo">重做一步</button>
+      <p id="historySteps" class="history-steps" role="status" aria-live="polite">撤销 0 步 · 重做 0 步</p>
+      <button id="stopButton">停止</button><button id="restoreButton" class="danger-subtle" data-i18n="restore">清除全部标注</button>
+      <button id="clearCacheButton" class="danger-subtle" data-i18n="clearCache">清除标注缓存</button>
+    </div>
+
+    <button id="optionsButton" class="link-button" data-i18n="apiSettings">引擎 / API 设置</button>
+    <p id="status" role="status"></p>
+  </main>
+  <script src="core.js"></script><script src="popup.js"></script>
+  
+
+</body>
+</html>
