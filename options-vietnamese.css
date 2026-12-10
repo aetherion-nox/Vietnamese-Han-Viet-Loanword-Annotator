@@ -1,0 +1,2 @@
+/* Only Vietnamese-specific settings need additional rules. */
+.field{display:block;margin:14px 0}.choice{display:flex;gap:8px;align-items:flex-start;margin:10px 0}.choice input{margin-top:3px}.notice,.muted{font-size:12px;color:#5f6368}.row-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.primary{background:#1a73e8;color:white;border-color:#1a73e8}button:disabled{opacity:.5;cursor:wait}#routerAdvanced{font:13px/1.5 monospace;border:1px solid #c9ccd1;border-radius:8px;padding:8px}#directoryStatus{font:12px/1.5 system-ui,sans-serif;color:#5f6368;margin:10px 0}

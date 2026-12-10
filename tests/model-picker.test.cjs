@@ -1,0 +1,12 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
+const code=fs.readFileSync(require.resolve("../model-picker.js"),"utf8");
+function fake(){
+ function el(){return {value:"",hidden:false,options:[],title:"",replaceChildren(...xs){this.options=xs},append(...xs){this.options.push(...xs)}}}
+ const ids=Object.fromEntries(["routerDeveloperRow","routerDeveloper","modelSearch","modelSearchRow","customModelRow","routerProvider","routerSearch"].map(id=>[id,el()]));
+ const models=[{id:"a/one",label:"One",developer:"a"},{id:"b/two",label:"Two",developer:"b"},{id:"b/three",label:"Three",developer:"b"}];
+ const ctx={catalog:{providers:[{id:"openrouter",models:[]}]},providerInput:{value:"openrouter"},modelInput:{value:"b/two"},modelSelect:el(),directoryEntry:{models},providerReference:null,routerDeveloperFilter:null,routerOptions:[],routerSelection:"",verifiedRouterProviders:false,element:id=>ids[id],document:{querySelector:s=>ids[s.slice(1)],createElement:()=>el()},Option:function(label,value){this.label=label;this.value=value},t:k=>k,renderDirectoryDetails(){}};
+ vm.createContext(ctx);vm.runInContext(code,ctx);return {ctx,ids,run:s=>vm.runInContext(s,ctx)}
+}
+test("same Korean dropdown preserves selected model and infers developer",()=>{const {ctx,ids,run}=fake();run("refreshModelChoices()");assert.equal(ids.routerDeveloper.value,"b");assert.equal(ctx.modelSelect.value,"b/two");assert.equal(ids.customModelRow.hidden,true);assert.deepEqual(ctx.modelSelect.options.map(x=>x.value),["b/two","b/three","custom"])});
+test("developer filter and custom row follow Korean behavior",()=>{const {ctx,ids,run}=fake();run("routerDeveloperFilter='a';refreshModelChoices()");assert.equal(ids.routerDeveloper.value,"a");assert.equal(ctx.modelSelect.options[0].value,"b/two");assert.equal(ctx.modelSelect.options[0].disabled,true);assert.equal(ctx.modelSelect.options[1].value,"a/one");run("modelInput.value='custom/id';refreshModelChoices()");assert.equal(ctx.modelSelect.value,"custom");assert.equal(ids.customModelRow.hidden,false)});
+test("provider search retains selected provider",()=>{const {ctx,ids,run}=fake();ctx.routerOptions=[{id:"host-a",label:"Host A"},{id:"host-b",label:"Host B"}];ctx.routerSelection="host-a";ids.routerSearch.value="host-b";run("renderRouterProviders()");assert.deepEqual(ids.routerProvider.options.map(x=>x.value),["","host-a","host-b"]);assert.equal(ids.routerProvider.value,"host-a")});
