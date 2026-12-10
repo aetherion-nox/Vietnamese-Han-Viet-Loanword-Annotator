@@ -27,3 +27,6 @@ node --test tests/core.test.cjs
 
 ## 许可证
 GPL-3.0-only。复用 [Korean-Hanja-Loanword-Annotator](https://github.com/aetherion-nox/Korean-Hanja-Loanword-Annotator) 的 CSS、布局及 API 模块，保留原许可证。
+
+## 上下文与分批
+与韩语版一致：32K、128K、256K、512K、1M（默认），按 UTF-8 字节估算 Token，计入提示词、预计 JSON 输出和安全余量。越南语纯 LLM 的输出格式不同，采用专用输出估算。API 输出上限默认 16384，手动默认 65536，独立于上下文档位；已保存的 API 输出上限保留。真实模型容量由服务商决定。
