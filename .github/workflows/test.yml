@@ -8,6 +8,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/core.test.cjs
+      - run: node --test tests/*.test.cjs
       - run: |
           for file in core.js background.js content.js popup.js options.js dictionary.js vendor/*.js; do node --check "$file"; done
