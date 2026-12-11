@@ -41,3 +41,5 @@ Directly reused Korean options.html/options.js/options.css, API profile storage 
 
 ## v0.1.1 管线修复
 恢复韩语版流式协议读取器及完整请求日志、JSON/ZIP 导出、日志逐组管理。流式模式收到完整文本块即校验，并在该 DOM 文本节点所需块齐全时写回；错误、取消保留之前完成结果，显式拒绝类错误撤销本批预览。非流式正常完成后统一写回，失败保留已完成的批次。新增请求阶段、HTTP 状态和错误展示，失败不自动隐藏工具条。日志默认关闭，开启后保存在本机，包含网页文字及模型回答，密钥遮蔽。实际第三方 API 仍需验收。
+
+浏览器验收脚本 `tests/browser-pipeline.cjs` 使用真实 Chromium 扩展和本地模拟 Chat Completions API，验证第一块结果在流未结束时已写回网页、非流式写回、日志完整记录及配置控件。运行见 Actions 的 browser job，不使用真实服务商密钥。
