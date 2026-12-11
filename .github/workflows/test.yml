@@ -12,7 +12,7 @@ jobs:
       - run: |
           for file in core.js background.js content.js popup.js options.js engine-ui.js model-picker.js stream-items.js dictionary.js vendor/*.js; do node --check "$file"; done
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
