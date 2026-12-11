@@ -1,4 +1,4 @@
-importScripts("core.js","vendor/model-catalog.js","vendor/provider-registry.js","vendor/provider-directory.js","vendor/provider-config.js","vendor/api-profiles.js");
+importScripts("core.js","vendor/model-catalog.js","vendor/provider-registry.js","vendor/provider-directory.js","vendor/provider-config.js","vendor/api-profiles.js","vendor/model-stream-transport.js","vendor/request-log-classic.js","stream-items.js");
 const R=KRA_PROVIDER_REGISTRY,D=KRA_PROVIDER_DIRECTORY,C=KRA_PROVIDER_CONFIG, defaultApi={provider:"openai",endpoint:R.get("openai").endpoint,model:"",maxTokens:16384,reasoning:"default",routerMode:"balanced",routerProvider:"",routerProviderModel:"",saveKey:false};
 const pending=new Map();
 async function secure(){await Promise.all([chrome.storage.local.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"}),chrome.storage.session.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"})])}
@@ -27,7 +27,7 @@ async function config(){
  const api={...defaultApi,...profile,endpoint:profile.endpoint||defaultApi.endpoint,provider:profile.provider||defaultApi.provider,reasoning:profile.disableThinking?"off":profile.reasoningEffort||"default",maxTokens:s.matchManualOutputBudget?s.manualOutputTokenLimit:s.apiOutputTokenLimit,profileId:profile.id};
  return {api,key:ss[P.SESSION_KEYS_KEY]?.[profile.id]||profile.localApiKey||""};
 }
-function normalized(a,requireModel=true){const p=R.get(a.provider);const endpoint=R.endpoint(String(a.endpoint||p.endpoint),p.id);const model=String(a.model||"").trim();if(requireModel&&!model)throw Error("Model ID required");return {provider:p.id,endpoint,model,maxTokens:VA.outputLimit(a.maxTokens),reasoning:["default","off",...R.efforts].includes(a.reasoning)?a.reasoning:"default",routerMode:R.routes.includes(a.routerMode)?a.routerMode:"balanced",routerProvider:p.id==="openrouter"?String(a.routerProvider||"").slice(0,256):"",routerProviderModel:p.id==="openrouter"?String(a.routerProviderModel||"").slice(0,256):"",routerAdvanced:p.id==="openrouter"?R.advancedOptions(a.routerAdvanced||{}):{},profileId:a.profileId||"",localReasoningMode:a.localReasoningMode||"",localReasoningValue:a.localReasoningValue||"",saveKey:!!a.saveKey}}
+function normalized(a,requireModel=true){const p=R.get(a.provider);const endpoint=R.endpoint(String(a.endpoint||p.endpoint),p.id);const model=String(a.model||"").trim();if(requireModel&&!model)throw Error("Model ID required");return {provider:p.id,endpoint,model,maxTokens:VA.outputLimit(a.maxTokens),reasoning:["default","off",...R.efforts].includes(a.reasoning)?a.reasoning:"default",routerMode:R.routes.includes(a.routerMode)?a.routerMode:"balanced",routerProvider:p.id==="openrouter"?String(a.routerProvider||"").slice(0,256):"",routerProviderModel:p.id==="openrouter"?String(a.routerProviderModel||"").slice(0,256):"",routerAdvanced:p.id==="openrouter"?R.advancedOptions(a.routerAdvanced||{}):{},routerProviderParameters:Array.isArray(a.routerProviderParameters)?a.routerProviderParameters:null,profileId:a.profileId||"",localReasoningMode:a.localReasoningMode||"",localReasoningValue:a.localReasoningValue||"",saveKey:!!a.saveKey}}
 async function catalogConfig(input={},typedKey=""){
  const old=await config(),a=normalized({...old.api,...input},false);
  const same=old.api.provider===a.provider&&new URL(old.api.endpoint).origin===new URL(a.endpoint).origin;
@@ -47,24 +47,60 @@ async function capability(a,key){
   if(a.routerProviderModel!==a.model||!a.routerProvider)throw Error("请为当前 OpenRouter 模型选择推理供应商");
   const cacheKey="vaRouterEndpoints:"+a.model;
   let endpoints=(await chrome.storage.local.get(cacheKey))[cacheKey];
-  if(!endpoints){endpoints=await D.inferenceProviders(a.model,key);await chrome.storage.local.set({[cacheKey]:endpoints})}
+  if(!endpoints){if(Array.isArray(a.routerProviderParameters)&&a.routerProviderModel===a.model)endpoints=[{id:a.routerProvider,parameters:a.routerProviderParameters}];else endpoints=await D.inferenceProviders(a.model,key);await chrome.storage.local.set({[cacheKey]:endpoints})}
   route=endpoints.find(x=>x.id===a.routerProvider);
   if(!route)throw Error("所选推理供应商不再可用，请刷新供应商列表");
  }
  return {cap,route};
 }
-async function request(p,signal,requestedLimit){const {api,key}=await config(),a=normalized(api),url=new URL(a.endpoint),limit=requestedLimit??a.maxTokens;let body;if(!key&&!R.keyOptional(url,a.provider))throw Error("API Key required");
- if(a.provider==="anthropic")body={model:a.model,max_tokens:limit,system:p.system,messages:[{role:"user",content:p.user}]};
- else if(a.provider==="openai"&&/\/responses\/?$/.test(url.pathname)){body={model:a.model,input:[{role:"system",content:p.system},{role:"user",content:p.user}],max_output_tokens:limit,store:false};if(R.efforts.includes(a.reasoning))body.reasoning={effort:a.reasoning}}
- else{const {cap,route}=await capability(a,key);body=R.adapt({...a,modelCapability:cap,routerProviderParameters:route?.parameters,disableThinking:a.reasoning==="off",reasoningEffort:a.reasoning},{model:a.model,messages:[{role:"system",content:p.system},{role:"user",content:p.user}],max_tokens:limit,stream:false},limit);if(a.provider==="openrouter"&&a.reasoning==="default"){delete body.reasoning;delete body.reasoning_effort}if(a.provider==="deepseek"&&a.reasoning==="off")body.thinking={type:"disabled"}}
- const res=await fetch(url,{method:"POST",headers:R.headers(a.provider,key),body:JSON.stringify(body),signal,redirect:"error"});if(!res.ok)throw Error("HTTP "+res.status+": "+(await res.text()).slice(0,300));const d=await res.json();const text=d.choices?.[0]?.message?.content??d.message?.content??d.output_text??d.output?.flatMap(x=>x.content||[]).filter(x=>x.type==="output_text").map(x=>x.text).join("")??d.content?.filter(x=>x.type==="text").map(x=>x.text).join("");if(typeof text!=="string"||!text.trim())throw Error("Empty text response");return text}
+async function request(p,signal,requestedLimit,events={}){
+ const startedAt=new Date().toISOString(),started=Date.now(),{api,key}=await config(),a=normalized(api),url=new URL(a.endpoint),limit=requestedLimit??a.maxTokens;
+ const flags=await chrome.storage.local.get(["progressiveAnnotation","requestLoggingEnabled"]);
+ const wantStream=flags.progressiveAnnotation===true,logging=flags.requestLoggingEnabled===true,logger=VARequestLogger;
+ let body,protocol="chat",id=null,status=null,raw="",text="",meta=null,streaming=false;
+ const emit=events.emit||(()=>{}),appendRaw=part=>{if(logging)raw+=part};
+ try{
+  if(!key&&!R.keyOptional(url,a.provider))throw Error("API Key required");
+  emit({stage:"prepare"});
+  const {cap,route}=await capability(a,key);
+  streaming=wantStream&&cap?.stream!==false;
+  if(a.provider==="anthropic"){protocol="anthropic";body={model:a.model,max_tokens:limit,system:p.system,messages:[{role:"user",content:p.user}],stream:streaming}}
+  else if(a.provider==="openai"&&/\/responses\/?$/.test(url.pathname)){protocol="responses";body={model:a.model,input:[{role:"system",content:p.system},{role:"user",content:p.user}],max_output_tokens:limit,store:false,stream:streaming};if(R.efforts.includes(a.reasoning))body.reasoning={effort:a.reasoning}}
+  else{
+   body=R.adapt({...a,modelCapability:cap,routerProviderParameters:route?.parameters,disableThinking:a.reasoning==="off",reasoningEffort:a.reasoning},{model:a.model,messages:[{role:"system",content:p.system},{role:"user",content:p.user}],max_tokens:limit,stream:streaming},limit);
+   if(a.provider==="openrouter"&&a.reasoning==="default"&&!a.routerAdvanced?.reasoning_max_tokens){delete body.reasoning;delete body.reasoning_effort}
+   if(a.provider==="deepseek"&&a.reasoning==="off")body.thinking={type:"disabled"};
+   if(a.provider==="ollama")protocol="ollama";
+   if(a.provider==="lmstudio"&&a.localReasoningMode==="native"){protocol="lmstudio";url.pathname="/api/v1/chat"}
+  }
+  const headers=R.headers(a.provider,key);
+  id=await logger.start({startedAt,model:a.model,provider:a.provider,endpoint:url.href,stream:streaming,body,headers,payloadStats:{targets:events.count||0},operationId:events.requestId||"",attempt:1},[key]);
+  emit({stage:"request",streaming,model:a.model,limit,logId:id});
+  const res=await fetch(url,{method:"POST",headers,body:JSON.stringify(body),signal,redirect:"error",credentials:"omit"});
+  status=res.status;emit({stage:"response",status});
+  if(!res.ok){const errorBody=await res.text();appendRaw(errorBody);throw Error("HTTP "+status+": "+errorBody.slice(0,500))}
+  const parse=VAItemStream(row=>emit({stage:"item",row}));
+  text=await VAReadModelContent(res,{protocol,signal,onStarted:()=>emit({stage:"stream"}),onDelta:delta=>{text+=delta;events.activity?.();parse(delta)},onRaw:part=>{events.activity?.();appendRaw(part)},onMetadata:d=>meta=d,maxContentChars:16000000});
+  if(typeof text!=="string"||!text.trim())throw Error("Empty text response");
+  let parsed=null;try{parsed=JSON.parse(text.trim().replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""))}catch{}
+  await logger.finish(id,{finishedAt:new Date().toISOString(),elapsedMs:Date.now()-started,status,response:{parsed,text,raw,metadata:meta}},[key]);
+  return text;
+ }catch(e){
+  if(!id&&logging)id=await logger.start({startedAt,model:a.model,provider:a.provider,endpoint:url.href,stream:streaming,body,operationId:events.requestId||""},[key]);
+  await logger.finish(id,{finishedAt:new Date().toISOString(),elapsedMs:Date.now()-started,status,error:String(e.message||e),response:{text,raw,metadata:meta},detail:e.detail||""},[key]);
+  throw e;
+ }
+}
 function ui(sender){return sender.url?.startsWith(chrome.runtime.getURL(""))}
 async function dispatch(m,sender){await ready;switch(m.type){
+ case "DELETE_MODEL_REQUEST_LOG_ENTRY":if(!ui(sender))throw Error("Extension UI only");return {removed:await VARequestLogger.remove(m.id)};
+ case "SET_MODEL_REQUEST_LOG_LIMIT":if(!ui(sender))throw Error("Extension UI only");return {limit:await VARequestLogger.setLimit(m.limit)};
+ case "CLEAR_MODEL_REQUEST_LOGS":if(!ui(sender))throw Error("Extension UI only");await VARequestLogger.clear();return {};
  case "migrateProfiles":if(!ui(sender))throw Error("Extension UI only");await migrateProfiles();return {};
  case "REFRESH_CONTEXT_MENU":return {};
  case "TEST_API":if(!ui(sender))throw Error("Extension UI only");return {message:(await request({system:"Reply only OK.",user:"OK"},AbortSignal.timeout(60000))).slice(0,300)};
  case "patchSettings":{if(!ui(sender))throw Error("Extension UI only");const s=VA.settings({...await settings(),...m.settings});await chrome.storage.local.set({vaSettings:s});return {settings:s}}
- case "settings":{const {api,key}=await config();return {settings:await settings(),apiReady:!!api.model&&(!!key||R.keyOptional(new URL(api.endpoint),api.provider)),apiOutputTokenLimit:VA.outputLimit(api.maxTokens)}}
+ case "settings":{const {api,key}=await config();return {settings:await settings(),apiReady:!!api.model&&(!!key||R.keyOptional(new URL(api.endpoint),api.provider)),apiOutputTokenLimit:VA.outputLimit(api.maxTokens),progressive:(await chrome.storage.local.get("progressiveAnnotation")).progressiveAnnotation===true}}
  case "saveSettings":{if(!ui(sender))throw Error("Extension UI only");const s=VA.settings(m.settings);await chrome.storage.local.set({vaSettings:s});return {settings:s}}
  case "getApi":{if(!ui(sender))throw Error("Extension UI only");const {api,key}=await config();return {api,hasKey:!!key}}
  case "saveApi":throw Error("Use API profile settings");
@@ -92,7 +128,18 @@ async function dispatch(m,sender){await ready;switch(m.type){
   if(!ui(sender))throw Error("Extension UI only");const a=await catalogConfig(m.api,m.key);
   if(a.provider!=="ollama")throw Error("Ollama only");return {detail:await D.refreshDetail(a)};
  }
- case "review":{if(!sender.tab||sender.frameId!==0)throw Error("Content script only");const s=await settings();if(s.mode!=="api")throw Error("Enable API mode first");const items=m.items;if(!Array.isArray(items)||!items.length||items.length>100000||items.some(x=>!x||typeof x.text!=="string"||x.text.length>2500)||items.reduce((a,x)=>a+x.text.length,0)>3000000)throw Error("Invalid batch");const {api}=await config();const plan=VA.budget(items,s,api.maxTokens);if(!plan.fits)throw Error("Batch exceeds context/output budget");const id=sender.tab.id;if(pending.has(id))throw Error("Request already running");const c=new AbortController();pending.set(id,c);const timer=setTimeout(()=>c.abort(),180000);try{return {raw:await request(VA.prompt(items,s),c.signal,plan.requestedOutputTokens)}}finally{clearTimeout(timer);pending.delete(id)}}
+ case "review":{
+  if(!sender.tab||sender.frameId!==0)throw Error("Content script only");const s=await settings();if(s.mode!=="api")throw Error("Enable API mode first");
+  const items=m.items;if(!Array.isArray(items)||!items.length||items.length>100000||items.some(x=>!x||typeof x.id!=="string"||typeof x.text!=="string"||x.text.length>2500)||new Set(items.map(x=>x.id)).size!==items.length||items.reduce((a,x)=>a+x.text.length,0)>3000000)throw Error("Invalid batch");
+  const {api}=await config(),plan=VA.budget(items,s,api.maxTokens);if(!plan.fits)throw Error("Batch exceeds context/output budget");
+  const id=sender.tab.id;if(pending.has(id))throw Error("Request already running");
+  const c=new AbortController();pending.set(id,c);let timer,queue=Promise.resolve();
+  const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>c.abort(Error("模型超过 180 秒未返回进展")),180000)};reset();
+  const emit=event=>{reset();if(m.requestId)queue=queue.then(()=>chrome.tabs.sendMessage(id,{type:"vaProgress",requestId:m.requestId,...event},{frameId:0})).catch(()=>{})};
+  try{const raw=await request(VA.prompt(items,s),c.signal,plan.requestedOutputTokens,{emit,activity:reset,count:items.length,requestId:m.requestId});await queue;return {raw}}
+  catch(e){await queue;return {failure:String(e.message||e),discardPartial:e.discardPartial===true}}
+  finally{clearTimeout(timer);pending.delete(id)}
+ }
  case "cancel":if(sender.tab)pending.get(sender.tab.id)?.abort();return {};
  default:throw Error("Unknown message")}}
 chrome.runtime.onMessage.addListener((m,s,r)=>{if(!m?.type)return;dispatch(m,s).then(x=>r({ok:true,...x}),e=>r({ok:false,error:String(e.message||e)}));return true});

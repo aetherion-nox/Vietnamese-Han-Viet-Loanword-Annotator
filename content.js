@@ -1,6 +1,6 @@
 (()=>{
 if(globalThis.VAContent)return;globalThis.VAContent=true;
-let s=VA.settings(),running=false,cancelled=false,active=false,autoAllowed=false,manualResolve=null,history=[],redo=[],cache=new Map(),timer,selection=null;
+let progressHandler=null,manualPayload=null;let s=VA.settings(),running=false,cancelled=false,active=false,autoAllowed=false,manualResolve=null,history=[],redo=[],cache=new Map(),timer,selection=null;
 const ignored="script,style,noscript,textarea,input,select,option,button,code,pre,ruby,rt,svg,math,[contenteditable]:not([contenteditable=false]),[hidden],.va-run,#va-host";
 const send=async m=>{const r=await chrome.runtime.sendMessage(m);if(!r?.ok)throw Error(r?.error||"Extension unavailable");return r};
 const key=text=>JSON.stringify([text,s.han,s.loan,s.experimentalHan,s.experimentalLoan]);
@@ -29,20 +29,78 @@ function makeUI(){host=mk("div");host.id="va-host";document.documentElement.appe
  manualBox.querySelector(".kra-manual-copy").onclick=async()=>{try{await navigator.clipboard.writeText(promptBox.value);manualStatus.textContent="已复制"}catch{promptBox.select();manualStatus.textContent="请系统复制"}};
  manualBox.querySelector(".kra-manual-download").onclick=()=>{const url=URL.createObjectURL(new Blob([promptBox.value],{type:"text/plain;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="Vietnamese-Annotator-prompt.txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)};
  const file=manualBox.querySelector(".kra-manual-file");manualBox.querySelector(".kra-manual-import").onclick=()=>file.click();
- function applyAnswer(explicit=false){if(!manualResolve)return;let raw=answerBox.value.trim();try{JSON.parse(raw.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""))}catch{if(explicit)manualStatus.textContent="JSON 尚不完整，请检查后重试";return}const resolve=manualResolve;manualResolve=null;showManual(false);resolve(raw)}
+ function applyAnswer(explicit=false){if(!manualResolve)return;let raw=answerBox.value.trim();try{const v=VA.validate(raw,manualPayload,s);if(v.missing.length)throw Error("缺少 "+v.missing.length+" 个文本块的答案")}catch(e){if(explicit)manualStatus.textContent="校验失败："+e.message;return}const resolve=manualResolve;manualResolve=null;showManual(false);resolve(raw)}
  file.onchange=async()=>{if(file.files[0]){answerBox.value=await file.files[0].text();applyAnswer(true)}file.value=""};answerBox.oninput=()=>applyAnswer(false);
  manualBox.querySelector(".kra-manual-apply").onclick=()=>applyAnswer(true);manualBox.querySelector(".kra-manual-cancel").onclick=stop;
  let drag=null,moved=false;ball.addEventListener("pointerdown",e=>{const r=host.getBoundingClientRect();drag={x:e.clientX,y:e.clientY,l:r.left,t:r.top};moved=false;ball.setPointerCapture(e.pointerId)});ball.addEventListener("pointermove",e=>{if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)moved=true;if(moved){host.style.right="auto";host.style.bottom="auto";host.style.left=Math.max(0,Math.min(innerWidth-44,drag.l+e.clientX-drag.x))+"px";host.style.top=Math.max(0,Math.min(innerHeight-44,drag.t+e.clientY-drag.y))+"px"}});ball.addEventListener("pointerup",()=>drag=null);ball.addEventListener("pointercancel",()=>drag=null);ball.addEventListener("click",()=>{if(!moved)panel.hidden=!panel.hidden});
  document.addEventListener("selectionchange",()=>{const q=getSelection();if(q?.rangeCount&&!q.isCollapsed&&!host.contains(q.anchorNode)){selection=q.getRangeAt(0).cloneRange();if(s.toolbarEnabled&&!s.toolbarBallOnly&&s.toolbarDisplay==="selection"&&(!s.toolbarLanguageOnly||VA.eligible(q.toString(),document.documentElement.lang,true)))panel.hidden=false}});document.addEventListener("click",e=>{const r=e.target instanceof Element?e.target.closest("ruby.va-word"):null,was=r?.classList.contains("va-tapped");document.querySelectorAll(".va-tapped").forEach(x=>x.classList.remove("va-tapped"));if(r&&!was)r.classList.add("va-tapped")});
  document.addEventListener("copy",e=>{const q=getSelection();if(!q?.rangeCount||q.isCollapsed)return;const f=q.getRangeAt(0).cloneContents();if(!f.querySelector("ruby.va-word,.va-base,rt"))return;if(s.copy==="original")f.querySelectorAll("rt").forEach(x=>x.remove());if(s.copy==="annotated")f.querySelectorAll("ruby.va-word").forEach(r=>{const b=r.querySelector(".va-base")?.textContent||"",a=r.querySelector("rt")?.textContent||"";r.replaceWith(document.createTextNode(b+(a?"（"+a+"）":"")))});const t=s.copy==="annotation"?[...f.querySelectorAll("rt")].map(x=>x.textContent).join(" "):f.textContent;if(e.clipboardData){e.clipboardData.setData("text/plain",t);e.preventDefault()}});
 }
-function manual(items){const p=VA.prompt(items,s);promptBox.value=p.system+"\n\n"+p.user;answerBox.value="";manualStatus.textContent="";manualBox.querySelector(".kra-manual-summary").textContent=items.length+" 个文本块";manualBox.hidden=false;manualAction.hidden=false;reopen.hidden=true;if(s.hideToolbarOnFirstManual)panel.hidden=true;return new Promise(r=>manualResolve=r)}
-async function run(selected=false,automatic=false,force=false){if(running)return;running=true;cancelled=false;let done=0,errors=0,group=[];try{const cfg=await send({type:"settings"});s=VA.settings(cfg.settings);appearance();if(!s.han&&!s.loan)throw Error("至少启用一种标注");if(selected&&!selection)throw Error("未选择文字");if(automatic&&(!autoAllowed||s.mode!=="api"||!s.autoNew))return;active=true;if(!automatic){autoAllowed=!selected&&s.autoNew&&!s.stopAutoAfterPageComplete;panel.hidden=false}
- const rows=collect(selected?selection:null),items=[];let id=0;for(const row of rows){const m=force||s.forceRegenerate?null:cache.get(key(row.text));if(m){row.matches=m;continue}for(const c of VA.chunks(row.text,VA.chunkLimit(s,cfg.apiOutputTokenLimit)))if(c.text.trim())items.push({...c,id:String(id++),row})}
- report("待处理 "+items.length+" 个文本块",0);for(const b of VA.batches(items,s,cfg.apiOutputTokenLimit)){if(cancelled)break;const payload=b.map(({id,text})=>({id,text}));let raw;try{if(s.mode==="api"){if(!cfg.apiReady)throw Error("请先配置 API");raw=(await send({type:"review",items:payload})).raw}else raw=await manual(payload);if(cancelled||raw===null)break;const valid=VA.validate(raw,payload,s);errors+=valid.warnings.length+valid.missing.length;for(const i of b){if(!valid.matches.has(i.id)){i.row.complete=false;continue}for(const m of valid.matches.get(i.id))i.row.matches.push({...m,start:m.start+i.start,end:m.end+i.start})}}catch(e){report("审核失败："+e.message);throw e}done+=b.length;report("审核 "+done+"/"+items.length,Math.round(100*done/Math.max(1,items.length)))}
- if(done<items.length)for(const i of items.slice(done))i.row.complete=false;if(!cancelled){for(const row of rows){if(!row.complete)continue;row.matches.sort((a,b)=>a.start-b.start);remember(row.text,row.matches);const r=render(row);if(r)group.push(r)}if(group.length){history.push(group);redo=[]}}report(cancelled?"已停止":"完成："+group.reduce((n,r)=>n+r.matches.length,0)+" 词；异常 "+errors,cancelled?0:100)
- }catch(e){report("失败："+e.message)}finally{running=false;manualBox.hidden=true;reopen.hidden=true;manualAction.hidden=true;if(s.hideToolbarOnCompletion&&!cancelled)panel.hidden=true}}
+function manual(items){manualPayload=items;const p=VA.prompt(items,s);promptBox.value=p.system+"\n\n"+p.user;answerBox.value="";manualStatus.textContent="";manualBox.querySelector(".kra-manual-summary").textContent=items.length+" 个文本块";manualBox.hidden=false;manualAction.hidden=false;reopen.hidden=true;if(s.hideToolbarOnFirstManual)panel.hidden=true;return new Promise(r=>manualResolve=r)}
+async function run(selected=false,automatic=false,force=false){
+ if(running)return;running=true;cancelled=false;let done=0,errors=0,group=[],success=false,allRows=[];
+ if(!automatic)panel.hidden=false;
+ function commit(row){
+  if(row.committed||row.failed||row.remaining!==0)return;
+  row.committed=true;row.matches.sort((a,b)=>a.start-b.start);
+  remember(row.text,row.matches);const r=render(row);if(r){row.record=r;group.push(r)}
+ }
+ function removeProvisional(row){
+  if(!row.committed)return;
+  cache.delete(key(row.text));row.committed=false;
+  if(row.record?.wrap?.isConnected){const node=document.createTextNode(row.text);row.record.wrap.replaceWith(node);row.node=node;row.original=row.text;row.start=0;row.end=row.text.length;const i=group.indexOf(row.record);if(i>=0)group.splice(i,1)}
+ }
+ try{
+  report("读取设置…",0);const cfg=await send({type:"settings"});s=VA.settings(cfg.settings);appearance();
+  if(!automatic)panel.hidden=false;
+  if(!s.han&&!s.loan)throw Error("至少启用一种标注");
+  if(selected&&!selection)throw Error("未选择文字");
+  if(automatic&&(!autoAllowed||s.mode!=="api"||!s.autoNew))return;
+  if(s.mode==="api"&&!cfg.apiReady)throw Error("API 模式：请在设置页保存模型与可用 API Key（加密密钥需解锁）");
+  active=true;if(!automatic)autoAllowed=!selected&&s.autoNew&&!s.stopAutoAfterPageComplete;
+  report("扫描越南语文本…",0);
+  const rows=allRows=collect(selected?selection:null),items=[];let id=0;
+  for(const row of rows){row.remaining=0;row.failed=false;row.committed=false;const m=force||s.forceRegenerate?null:cache.get(key(row.text));if(m){row.matches=m;if(cfg.progressive)commit(row);continue}
+   for(const c of VA.chunks(row.text,VA.chunkLimit(s,cfg.apiOutputTokenLimit)))if(c.text.trim()){items.push({...c,id:String(id++),row});row.remaining++}
+  }
+  if(!rows.length)throw Error("未找到可标注文本；可选中文字重试，或关闭整页越南语检测");
+  const batches=VA.batches(items,s,cfg.apiOutputTokenLimit);
+  report((s.mode==="api"?"API":"手动审核")+" · "+items.length+" 文本块 / "+batches.length+" 批",0);
+  for(let batchIndex=0;batchIndex<batches.length;batchIndex++){
+   if(cancelled)break;
+   const b=batches[batchIndex],payload=b.map(({id,text})=>({id,text})),byId=new Map(b.map(i=>[i.id,i])),accepted=new Set(),requestId=crypto.randomUUID(),touched=new Set();
+   function accept(i,matches){
+    if(accepted.has(i.id))return;
+    accepted.add(i.id);i.row.remaining--;touched.add(i.row);
+    for(const m of matches)i.row.matches.push({...m,start:m.start+i.start,end:m.end+i.start});
+    if(cfg.progressive)commit(i.row);
+   }
+   progressHandler=event=>{
+    if(event.requestId!==requestId||cancelled)return;
+    if(event.stage==="item"&&cfg.progressive){const i=byId.get(String(event.row?.id));if(!i)return;const v=VA.validate({items:[event.row]},[{id:i.id,text:i.text}],s);if(v.matches.has(i.id))accept(i,v.matches.get(i.id));report("流式标注 · 第 "+(batchIndex+1)+"/"+batches.length+" 批 · "+(done+accepted.size)+"/"+items.length,Math.round(100*(done+accepted.size)/Math.max(1,items.length)))}
+    else if(event.stage!=="item")report(({prepare:"准备 API 请求",request:"已发送 "+(event.model||"")+"，等待响应",response:"收到 HTTP "+event.status,stream:"收到模型数据流"}[event.stage]||event.stage)+" · 第 "+(batchIndex+1)+"/"+batches.length+" 批");
+   };
+   try{
+    let raw;report("第 "+(batchIndex+1)+"/"+batches.length+" 批 · "+(s.mode==="api"?"连接模型":"等待手动 JSON"));
+    if(s.mode==="api"){
+     const response=await send({type:"review",items:payload,requestId});
+     if(response.failure){if(response.discardPartial){for(const row of touched){removeProvisional(row);row.failed=true}}throw Error(response.failure)}
+     raw=response.raw;
+    }else raw=await manual(payload);
+    if(cancelled||raw===null)break;
+    const valid=VA.validate(raw,payload,s);errors+=valid.warnings.length+valid.missing.length;
+    for(const i of b){if(!valid.matches.has(i.id)){i.row.failed=true;continue}accept(i,valid.matches.get(i.id))}
+    done+=b.length;
+    report("已审核 "+done+"/"+items.length,Math.round(100*done/Math.max(1,items.length)));
+   }catch(e){errors++;for(const i of b)if(!accepted.has(i.id))i.row.failed=true;throw e}
+   finally{progressHandler=null}
+  }
+  if(!cancelled){for(const row of rows)commit(row);success=true}
+  report(cancelled?"已停止，已完成结果保留":"完成："+group.reduce((n,r)=>n+r.matches.length,0)+" 词；异常 "+errors,cancelled?undefined:100);
+ }catch(e){for(const row of allRows)if(row.remaining===0)commit(row);report("失败："+e.message+"；已保留此前完成的标注");panel.hidden=false;autoAllowed=false}
+ finally{progressHandler=null;if(group.length){history.push(group);redo=[]}running=false;manualBox.hidden=true;reopen.hidden=true;manualAction.hidden=true;if(s.hideToolbarOnCompletion&&success&&!cancelled)panel.hidden=true}
+}
 function recovery(){if(running||!active||!s.dynamic)return;let missing=false;const group=[];for(const row of collect()){const m=cache.get(key(row.text));if(m){row.matches=m;const r=render(row);if(r)group.push(r)}else missing=true}if(group.length)history.push(group);if(missing&&s.autoNew&&autoAllowed&&s.mode==="api")run(false,true)}
-async function init(){makeUI();s=VA.settings((await send({type:"settings"})).settings);appearance();const observer=new MutationObserver(()=>{if(!active||!s.dynamic||running)return;clearTimeout(timer);timer=setTimeout(recovery,350)});observer.observe(document.body,{subtree:true,childList:true,characterData:true});chrome.runtime.onMessage.addListener((m,_,reply)=>{if(!m.action)return;if(m.action==="history"){reply({ok:true,undo:history.length,redo:redo.length});return false}Promise.resolve().then(async()=>{switch(m.action){case"page":await run();break;case"selection":await run(true);break;case"reviewSelection":await run(true,false,true);break;case"restore":restore();break;case"stop":stop();break;case"undo":undo();break;case"redo":redoLast();break;case"clearCache":cache.clear();report("缓存已清除");break;case"appearance":if(!running){s=VA.settings((await send({type:"settings"})).settings);appearance()}break;case"toolbar":panel.hidden=!panel.hidden;break}}).catch(e=>report(e.message));reply({ok:true});return false})}
-init().catch(console.error);
+async function init(){makeUI();const observer=new MutationObserver(()=>{if(!active||!s.dynamic||running)return;clearTimeout(timer);timer=setTimeout(recovery,350)});observer.observe(document.body,{subtree:true,childList:true,characterData:true});chrome.runtime.onMessage.addListener((m,_,reply)=>{if(m.type==="vaProgress"){try{progressHandler?.(m)}catch(e){report("流式校验："+e.message)}reply({ok:true});return false}if(!m.action)return;if(m.action==="history"){reply({ok:true,undo:history.length,redo:redo.length});return false}Promise.resolve().then(async()=>{switch(m.action){case"page":await run();break;case"selection":await run(true);break;case"reviewSelection":await run(true,false,true);break;case"restore":restore();break;case"stop":stop();break;case"undo":undo();break;case"redo":redoLast();break;case"clearCache":cache.clear();report("缓存已清除");break;case"appearance":if(!running){s=VA.settings((await send({type:"settings"})).settings);appearance()}break;case"toolbar":panel.hidden=!panel.hidden;break}}).catch(e=>report(e.message));reply({ok:true});return false});try{s=VA.settings((await send({type:"settings"})).settings);appearance()}catch(e){panel.hidden=false;report("初始化失败："+e.message)}}
+init().catch(e=>{console.error(e);if(panel){panel.hidden=false;report("初始化失败："+e.message)}});
 })();

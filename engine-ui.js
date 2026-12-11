@@ -16,8 +16,7 @@
  label("dictionaryFile","词典文件（ZIP 或数据库）");for(const id of ["dictionaryFile","importDictionary","clearDictionary"])reserve(id,false);
  $("importDictionary").textContent="导入词典（预留）";$("clearDictionary").textContent="移除词典（预留）";
  $("personalDictionary").querySelectorAll("input,button").forEach(x=>x.disabled=true);
- for(const id of ["progressiveAnnotation","requestLoggingEnabled","downloadRequestLogs","downloadFullRequestZip","clearRequestLogs","requestFullLogLimit"])reserve(id,false);
- note("featureStatus","流式标注及完整请求日志：控件已保留，后端暂未接入。");
+
  const p=document.createElement("label");p.className="inline";p.innerHTML='<input id="vaMarkAll" type="checkbox"><span>所有模型生成结果显示黄色实验性标记</span>';
  $("engineSwitchHeading").after(p);
  const extra=document.createElement("label");extra.className="inline";extra.innerHTML='<input id="vaLanguageGate" type="checkbox"><span>整页标注时检测越南语</span>';p.after(extra);
